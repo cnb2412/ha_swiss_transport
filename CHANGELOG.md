@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.20.0 — 2026-12-03
+
+- **New card: several stops on one board.** `swiss-transport-multi-stop-card` merges the departure boards of two or more stops, for example a tram stop and a bus stop around the corner, into one list ordered by when the departures really leave (timetable plus delay). A coloured stripe at the left of each row names the stop, with a legend in the head; name and colour of each stop can be set in the visual editor. It follows timetable browsing like the other boards and shows the disruptions of all stops together. The other cards are unchanged.
+
 ## 1.19.0 — 2026-12-01
 
 - **Quality scale: Gold.** The integration now meets the Gold rules of the Home Assistant integration quality scale (before: Silver). The names of the sensors and of the two dashboard controls come from Home Assistant's translation files instead of the integration's own word list, their icons moved to `icons.json`, and the message of a failed refresh is translated into German, English, French and Italian, as the errors of the actions already were.
