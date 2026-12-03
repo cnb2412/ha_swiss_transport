@@ -61,7 +61,7 @@ Station boards refresh about every 90 seconds. Saved connections refresh every 5
 
 ## Bundled Lovelace cards
 
-The integration ships four cards, all with a visual editor. It serves the card file but does not write to your dashboard configuration — [registering the resource](#1-register-the-card-resource-once) is a short, one-time step.
+The integration ships five cards, all with a visual editor. It serves the card file but does not write to your dashboard configuration — [registering the resource](#1-register-the-card-resource-once) is a short, one-time step.
 
 **`swiss-transport-board-card`** — *the card to pick when you just want a board on your dashboard.* Insert it in any dashboard's card picker, select your stop or route under **Sensor**, done: the card recognizes whether the sensor is a station board or a saved connection and renders the matching board. It takes the same options as the specialized cards below, and the editor only shows the ones that apply to the board you picked.
 
@@ -106,6 +106,21 @@ mode_entity: select.swiss_transport_mode        # optional, follow timetable bro
 `from`, `hide_departed`, `group_by_mode`, `show_arrival` and `stale_threshold` make the card a compact board of one stop: the planner also offers a walk to a neighbouring stop and a ride from there, which `from` leaves out. `rows` applies after `from` and `hide_departed`. Line colours exist for RBS and BLS S-Bahn trains as well as for the bus and tram networks in `line-colors.json`.
 
 The integration's **Options** (Settings → Devices & services → Configure) have a **Line name** for trains: `S` (the category only, default), `S9` (category and number) or `9`. Bus and tram always show the number. The cards name the lines the same way while you browse the timetable.
+
+**`swiss-transport-multi-stop-card`** — one departure board for several stops, for example a tram stop and a bus stop just around the corner. The departures of all stops are merged into one list, ordered by when they really leave (timetable plus delay). A coloured stripe at the left of each row names the stop, and a legend in the head explains the colours; without a `title` the legend is the head line. Pick the stops under **Stops** in the visual editor; each one can get its own name and colour. Only station boards can be added, routes have no place on a departure board.
+
+```yaml
+type: custom:swiss-transport-multi-stop-card
+title: Home                # optional; without it the legend is the head line
+entities:
+  - entity: sensor.swiss_transport_<tram_stop>_<tag>
+    name: Tram             # optional, the name in the legend (default: the station name)
+    color: "#2e7d32"       # optional, the stripe colour (default: a colour by position)
+  - sensor.swiss_transport_<bus_stop>_<tag>   # the short form takes the defaults
+rows: 10                   # optional; unset = the largest count configured for the stops
+```
+
+It takes the other options of `swiss-transport-card` as well (`style`, `show_clock`, `show_type`, `show_occupancy`, `show_alerts`, `max_alerts`, `datetime_entity`, `mode_entity`). Disruptions of all stops are shown together, one that several stops report only once. A line that serves both stops appears once per stop.
 
 **`swiss-transport-controls-card`** — the [timetable browsing](#timetable-browsing-optional) selector bar: a **Live / Departure / Arrival** toggle plus a date/time picker. The [dashboard strategy](#2a-ready-made-dashboard-recommended) puts it at the top, and you can place it on any dashboard yourself. On a sections view it spans the full width by default and can be resized:
 
