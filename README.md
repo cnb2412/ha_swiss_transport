@@ -120,7 +120,7 @@ entities:
 rows: 10                   # optional; unset = the largest count configured for the stops
 ```
 
-It takes the other options of `swiss-transport-card` as well (`style`, `show_clock`, `show_type`, `show_occupancy`, `show_alerts`, `max_alerts`, `datetime_entity`, `mode_entity`). Disruptions of all stops are shown together, one that several stops report only once. A line that serves both stops appears once per stop.
+It takes the other options of `swiss-transport-card` as well (`style`, `show_clock`, `show_type`, `show_occupancy`, `show_alerts`, `max_alerts`, `datetime_entity`, `mode_entity`). Disruptions of all stops are shown together, one that several stops report only once. A line that serves both stops appears once per stop. Each stop's sensor fetches only so many departures (the count under **Configure**); when one stop runs out earlier than the others, the list ends there, so that no departure of that stop is missing in between, and a hint says which count to raise.
 
 **`swiss-transport-controls-card`** — the [timetable browsing](https://github.com/prusuino/ha_swiss_transport#timetable-browsing-optional) selector bar: a **Live / Departure / Arrival** toggle plus a date/time picker. The [dashboard strategy](https://github.com/prusuino/ha_swiss_transport#2a-ready-made-dashboard-recommended) puts it at the top, and you can place it on any dashboard yourself. On a sections view it spans the full width by default and can be resized:
 

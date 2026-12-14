@@ -1738,12 +1738,32 @@ function realDepartureTs(d) {
   return (d.departure_ts || 0) + (Number.isFinite(d.delay) ? d.delay * 60 : 0);
 }
 
-/* Merge the boards of several stops and order them by real departure; at
- * the same moment the stop listed first comes first. */
-function mergeBoards(lists) {
-  return lists
-    .flat()
+/* How far the merged list is complete. A stop that delivered as many
+ * departures as it fetches has none missing up to the timetable time of its
+ * last one; a missing one leaves later, by timetable and so also really.
+ * A stop that delivered fewer, or whose count is unknown, has all of its.
+ * Returns { until, count } of the stop that runs out first, or null. */
+function completeUntil(boards) {
+  let cut = null;
+  for (const b of boards) {
+    if (!Number.isFinite(b.count) || b.count <= 0 || b.list.length < b.count) continue;
+    const last = Math.max(...b.list.map((d) => d.departure_ts || 0));
+    if (!cut || last < cut.until) cut = { until: last, count: b.count };
+  }
+  return cut;
+}
+
+/* Merge the boards of several stops ({ list, count } each) and order them by
+ * real departure; at the same moment the stop listed first comes first. The
+ * list ends where it stops being complete (see completeUntil); `trimmed`
+ * says whether that cost rows. */
+function mergeBoards(boards) {
+  const all = boards
+    .flatMap((b) => b.list)
     .sort((a, b) => realDepartureTs(a) - realDepartureTs(b) || a._stop - b._stop);
+  const cut = completeUntil(boards);
+  const rows = cut ? all.filter((d) => realDepartureTs(d) <= cut.until) : all;
+  return { rows, cut, trimmed: rows.length < all.length };
 }
 
 class SwissTransportMultiStopCard extends SwissTransportCard {
@@ -1789,11 +1809,21 @@ class SwissTransportMultiStopCard extends SwissTransportCard {
     return list.map((d) => ({ ...d, _stop: s.idx, _station: station }));
   }
 
+  // The live boards of all stops, merged.
+  _liveBoard() {
+    return mergeBoards(
+      this._stops().map((s) => ({
+        list: this._tag(s.st.attributes.departures || [], s),
+        count: fetchLimit(s.st, "departure_count"),
+      }))
+    );
+  }
+
   _departures() {
     if (this._mode() !== "live" && this._selTime() && Array.isArray(this._fetched)) {
       return this._fetched;
     }
-    return mergeBoards(this._stops().map((s) => this._tag(s.st.attributes.departures, s)));
+    return this._liveBoard().rows;
   }
 
   // Timetable mode: fetch the board of every stop for the selected moment.
@@ -1817,20 +1847,20 @@ class SwissTransportMultiStopCard extends SwissTransportCard {
     Promise.all(
       stops.map((s) =>
         fetchBoard(s.st.attributes.station_id, limit, sel.datetime, arrival, s.st.attributes.line_label)
-          .then((list) => this._tag(list, s))
-          .catch(() => [])
+          .then((list) => ({ list: this._tag(list, s), count: limit }))
+          .catch(() => ({ list: [], count: NaN }))
       )
-    ).then((lists) => {
+    ).then((boards) => {
       if (this._sig === sig) {
-        this._fetched = mergeBoards(lists);
+        this._fetched = mergeBoards(boards).rows;
         this._render();
       }
     });
   }
 
-  // The largest number of departures any of the stops fetches: the first
-  // that many of the merged list are complete, as every stop delivers its
-  // own first ones.
+  // The largest number of departures any of the stops fetches: the default
+  // number of rows. Where a stop with fewer runs out, the list ends early
+  // (mergeBoards) and the limit hint says so.
   _fetchMax() {
     const counts = this._stops()
       .map((s) => fetchLimit(s.st, "departure_count"))
@@ -1886,12 +1916,17 @@ class SwissTransportMultiStopCard extends SwissTransportCard {
     return out;
   }
 
+  // The hint when the list ended early because a stop ran out (it names
+  // that stop's count), or when the pinned rows exceed every stop's count.
   _limitHint(ttMode, lang) {
     if (ttMode) return "";
+    const hint = (count) => (LIMIT_HINT[lang] || LIMIT_HINT.en).replace("{n}", count);
+    const board = this._liveBoard();
+    if (board.trimmed && board.rows.length < this._maxRows()) return hint(board.cut.count);
     const n = parseInt(this._config.rows, 10);
     const max = this._fetchMax();
     if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(max) || n <= max) return "";
-    return (LIMIT_HINT[lang] || LIMIT_HINT.en).replace("{n}", max);
+    return hint(max);
   }
 
   _rowStripe(d) {
@@ -1914,12 +1949,15 @@ class SwissTransportMultiStopCard extends SwissTransportCard {
 
 customElements.define("swiss-transport-multi-stop-card", SwissTransportMultiStopCard);
 
+// #rgb, #rgba, #rrggbb or #rrggbbaa; the colour picker has no alpha, so it
+// is left out here (the editor keeps the configured value, see below).
 const hexToRgb = (hex) => {
   const h = safeColor(hex);
-  if (!h || (h.length !== 4 && h.length !== 7)) return null;
-  const full = h.length === 4 ? h.slice(1).split("").map((c) => c + c).join("") : h.slice(1);
+  if (!h || ![4, 5, 7, 9].includes(h.length)) return null;
+  const full = h.length <= 5 ? h.slice(1, 4).split("").map((c) => c + c).join("") : h.slice(1, 7);
   return [0, 2, 4].map((i) => parseInt(full.substr(i, 2), 16));
 };
+const sameRgb = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((n, i) => n === b[i]);
 const rgbToHex = (rgb) =>
   Array.isArray(rgb) && rgb.length === 3 && rgb.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
     ? "#" + rgb.map((n) => n.toString(16).padStart(2, "0")).join("")
@@ -1958,7 +1996,10 @@ class SwissTransportMultiStopCardEditor extends HTMLElement {
         const entities = (v.entities || []).map((id, idx) => {
           const old = prev.find((s) => s.entity === id) || {};
           const name = (v[`name:${id}`] !== undefined ? v[`name:${id}`] : old.name || "").trim();
-          const picked = v[`color:${id}`] !== undefined ? rgbToHex(v[`color:${id}`]) : safeColor(old.color);
+          // A colour left as it was keeps its configured value, alpha included.
+          const oldColor = safeColor(old.color);
+          const rgb = v[`color:${id}`];
+          const picked = rgb === undefined || sameRgb(rgb, hexToRgb(oldColor)) ? oldColor : rgbToHex(rgb);
           const color = picked && picked !== STOP_PALETTE[idx % STOP_PALETTE.length] ? picked : null;
           if (!name && !color) return id;
           const e = { entity: id };

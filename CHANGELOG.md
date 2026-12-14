@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **New card: several stops on one board.** `swiss-transport-multi-stop-card` merges the departure boards of two or more stops, for example a tram stop and a bus stop around the corner, into one list ordered by when the departures really leave (timetable plus delay). A coloured stripe at the left of each row names the stop, with a legend in the head; name and colour of each stop can be set in the visual editor. It follows timetable browsing like the other boards and shows the disruptions of all stops together. The other cards are unchanged.
+- **New card: several stops on one board.** `swiss-transport-multi-stop-card` merges the departure boards of two or more stops, for example a tram stop and a bus stop around the corner, into one list ordered by when the departures really leave (timetable plus delay). A coloured stripe at the left of each row names the stop, with a legend in the head; name and colour of each stop can be set in the visual editor. It follows timetable browsing like the other boards and shows the disruptions of all stops together. When one stop fetches fewer departures than the others, the list ends at its last one instead of going on with the other stops only, and the hint about the count shows. The other cards are unchanged.
 
 ## 1.19.0 — 2026-12-01
 

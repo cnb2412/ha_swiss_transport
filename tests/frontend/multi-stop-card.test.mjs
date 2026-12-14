@@ -4,8 +4,9 @@
 // The card renders in a browser, so this shims the few DOM pieces it touches
 // and asserts on the generated markup: the boards of several stops merged and
 // ordered by real departure, the stop stripe and legend, the short `entities`
-// form, route sensors left out, the default row count, merged disruptions,
-// timetable mode, and that the station card's markup did not change.
+// form, route sensors left out, the default row count, the end of the list
+// where a stop runs out, merged disruptions, timetable mode, the editor's
+// colours, and that the station card's markup did not change.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -38,6 +39,11 @@ globalThis.document = {
       get innerHTML() {
         return el.html;
       },
+      listeners: {},
+      addEventListener(type, fn) {
+        el.listeners[type] = fn;
+      },
+      setAttribute() {},
     };
     return el;
   },
@@ -83,9 +89,12 @@ await (async () => {
 })();
 
 // Merged and ordered by real departure: the bus at +1 with 3 min delay
-// leaves after the tram at +2.
+// leaves after the tram at +2. The bus sensor fetches 2 departures, so after
+// its last one (+6) a bus may be missing: the list ends there, Tram-C (+9)
+// is left out and the hint names the 2.
 let html = render({}).shadowRoot.innerHTML;
-assert.deepEqual(order(html), ["Tram-A", "Bus-A", "Tram-B", "Bus-B", "Tram-C"]);
+assert.deepEqual(order(html), ["Tram-A", "Bus-A", "Tram-B", "Bus-B"]);
+assert.ok(html.includes('class="limit-hint"') && html.includes("höchstens 2 Einträge"));
 
 // Same real moment: the stop listed first comes first.
 {
@@ -97,7 +106,7 @@ assert.deepEqual(order(html), ["Tram-A", "Bus-A", "Tram-B", "Bus-B", "Tram-C"]);
 
 // Every row carries the stripe of its stop: default palette by position.
 const stripes = (h) => [...h.matchAll(/class="cell linecell striped" style="box-shadow:inset 4px 0 0 (#[0-9a-f]+);"/g)].map((m) => m[1]);
-assert.deepEqual(stripes(html), ["#e65100", "#8e24aa", "#e65100", "#8e24aa", "#e65100"]);
+assert.deepEqual(stripes(html), ["#e65100", "#8e24aa", "#e65100", "#8e24aa"]);
 assert.ok(html.includes('class="cell hdr striped"'), "the header cell is indented like the rows");
 
 // Without a title the legend is the title row, with the station names.
@@ -120,7 +129,7 @@ assert.ok(!html.includes("red;x:y") && stripes(html)[0] === "#e65100");
 
 // A route sensor is left out; the stops after it keep their colour.
 html = render({ entities: ["sensor.tram", "sensor.route", "sensor.bus"] }).shadowRoot.innerHTML;
-assert.equal(order(html).length, 5);
+assert.equal(order(html).length, 4);
 assert.ok(stripes(html).includes("#00897b"), "the third entry keeps the third colour");
 
 // A stop whose sensor is missing does not break the others.
@@ -134,11 +143,41 @@ assert.throws(() => new Multi().setConfig({}), /entities/);
 // Rows: by default the largest fetch count of the stops (3 here).
 assert.equal(order(render({ rows: undefined }).shadowRoot.innerHTML).length, 3, "max(3, 2) rows");
 assert.equal(order(render({ rows: 4 }).shadowRoot.innerHTML).length, 4);
-// More rows than any sensor fetches: the hint names the largest count.
+// More rows than the list holds: the hint names the count of the stop that
+// ran out (2), not the largest one.
 html = render({ rows: 9 }).shadowRoot.innerHTML;
-assert.ok(html.includes('class="limit-hint"') && html.includes("höchstens 3 Einträge"));
+assert.ok(html.includes('class="limit-hint"') && html.includes("höchstens 2 Einträge"));
 assert.ok(!render({ rows: 3 }).shadowRoot.innerHTML.includes('class="limit-hint"'));
 assert.ok(!render({ rows: undefined }).shadowRoot.innerHTML.includes('class="limit-hint"'));
+// More rows than any sensor fetches, nothing cut (the bus sensor fetches 5
+// but has only 2): the hint names the largest count.
+html = render({ rows: 9 }, {
+  "sensor.bus": { attributes: { station_name: "Busstop", departures: BUS, departure_count: 5 } },
+}).shadowRoot.innerHTML;
+assert.equal(order(html).length, 5);
+assert.ok(html.includes('class="limit-hint"') && html.includes("höchstens 5 Einträge"));
+
+// The reviewer's case: a tram every 2 min (fetches 3) and a bus every 5 min
+// (fetches 8). After the third tram (+6) trams are missing, so the list ends
+// there instead of filling up with buses, and the hint names the 3.
+{
+  const tram = [2, 4, 6].map((m) => dep(m, `Tram+${m}`));
+  const bus = [5, 10, 15, 20, 25, 30, 35, 40].map((m) => dep(m, `Bus+${m}`, { line: "31", category: "B", number: "31" }));
+  html = render({ rows: undefined }, {
+    "sensor.tram": { attributes: { station_name: "Tramstop", departures: tram, departure_count: 3 } },
+    "sensor.bus": { attributes: { station_name: "Busstop", departures: bus, departure_count: 8 } },
+  }).shadowRoot.innerHTML;
+  assert.deepEqual(order(html), ["Tram+2", "Tram+4", "Bus+5", "Tram+6"]);
+  assert.ok(html.includes('class="limit-hint"') && html.includes("höchstens 3 Einträge"));
+}
+
+// A stop that delivers fewer departures than it fetches (late at night) has
+// all of them: it does not end the list.
+html = render({}, {
+  "sensor.bus": { attributes: { station_name: "Busstop", departures: BUS, departure_count: 5 } },
+}).shadowRoot.innerHTML;
+assert.deepEqual(order(html), ["Tram-A", "Bus-A", "Tram-B", "Bus-B", "Tram-C"]);
+assert.ok(!html.includes('class="limit-hint"'));
 
 // Disruptions of all stops, a shared one once.
 html = render({ max_alerts: 0 }, {
@@ -189,6 +228,38 @@ globalThis.fetch = async (url) => {
   // Same query again: no new requests.
   card.hass = { language: "de", states: tt };
   assert.equal(asked.length, 3);
+
+  // The list ends where a stop runs out here too: with rows: 1 each stop is
+  // asked for 1. The tram stop sends 2 (the API may send more), the bus stop
+  // 1; both are full, so the merged list ends at the bus (+20).
+  const card2 = new Multi();
+  card2.setConfig({ show_clock: false, entities: ["sensor.tram", "sensor.bus"], rows: 1, datetime_entity: "datetime.t", mode_entity: "select.m" });
+  card2.hass = { language: "de", states: tt };
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  card2._render();
+  assert.deepEqual(order(card2.shadowRoot.innerHTML), ["TT-Tram-1"]);
+  assert.equal(card2._fetched.map((d) => d.to).join(","), "TT-Tram-1,TT-Bus");
+}
+
+// Editor: a colour with alpha shows without it and stays as it is when
+// something else changes; a newly picked colour replaces it.
+{
+  const Editor = defined["swiss-transport-multi-stop-card-editor"];
+  const ed = new Editor();
+  let sent = null;
+  ed.appendChild = () => {};
+  ed.dispatchEvent = (ev) => (sent = ev.detail.config);
+  ed.setConfig({ type: "custom:swiss-transport-multi-stop-card", entities: [{ entity: "sensor.tram", color: "#2e7d3280" }, { entity: "sensor.bus", color: "#abcd" }] });
+  ed.hass = { language: "de", states: states() };
+  const data = ed._form.data;
+  assert.deepEqual(data["color:sensor.tram"], [46, 125, 50], "#rrggbbaa shows its colour");
+  assert.deepEqual(data["color:sensor.bus"], [170, 187, 204], "#rgba shows its colour");
+  const change = (v) => ed._form.listeners["value-changed"]({ stopPropagation() {}, detail: { value: { ...data, ...v } } });
+  change({ "name:sensor.tram": "T" });
+  assert.deepEqual(sent.entities, [{ entity: "sensor.tram", name: "T", color: "#2e7d3280" }, { entity: "sensor.bus", color: "#abcd" }]);
+  change({ "color:sensor.tram": [255, 0, 0] });
+  assert.deepEqual(sent.entities[0], { entity: "sensor.tram", color: "#ff0000" });
 }
 
 // The station card itself is unchanged: no stripe, no legend, own title.
